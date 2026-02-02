@@ -65,6 +65,7 @@
 #include "landscape.h"
 #include "viewport_func.h"
 #include "station_base.h"
+#include "station_kdtree.h"
 #include "waypoint_base.h"
 #include "town.h"
 #include "signs_base.h"
@@ -1009,6 +1010,46 @@ const Waypoint *_viewport_highlight_waypoint; ///< Currently selected waypoint f
 const Waypoint *_viewport_highlight_waypoint_rect; ///< Currently selected waypoint for rectangle highlight
 const Town *_viewport_highlight_town; ///< Currently selected town for coverage area highlight
 
+enum TileHighlightOption : uint8_t {
+	THO_NONE              = 0,
+	THO_STATION_CATCHMENT = (1 << 0),
+	THO_TOWN_CATCHMENT    = (1 << 1),
+	THO_LOCAL_AUTHORITY   = (1 << 2),
+};
+DECLARE_ENUM_AS_BIT_SET(TileHighlightOption)
+
+TileHighlightOption _viewport_global_highlight_option;
+
+static TileHighlightType GetTileHighlightTypeFromGlobalOption(TileIndex t)
+{
+	if (_viewport_global_highlight_option == THO_NONE) return THT_NONE;
+
+	TileHighlightType result = THT_NONE;
+	if (_viewport_global_highlight_option & THO_TOWN_CATCHMENT && IsTileType(t, TileType::House)) {
+		result = THT_RED;
+		ForAllStationsRadius(t, MAX_CATCHMENT, [&](Station *st) {
+			if (st->owner != _current_company) return false;
+			if (st->TileIsInCatchment(t)) {
+				result = THT_BLUE;
+				return true;
+			}
+			return false;
+		});
+	} else if (_viewport_global_highlight_option & THO_STATION_CATCHMENT) {
+		ForAllStationsRadius(t, MAX_CATCHMENT, [&](Station *st) {
+			if (st->owner != _current_company) return false;
+			if (IsTileType(t, TileType::Station) && GetStationIndex(t) == st->index) {
+				result = THT_WHITE;
+				return true;
+			}
+			if (st->TileIsInCatchment(t)) result = THT_BLUE;
+			return false;
+		});
+	}
+
+	return result;
+}
+
 /**
  * Get tile highlight type of coverage area for a given tile.
  * @param t Tile that is being drawn
@@ -1122,6 +1163,9 @@ static void DrawTileSelection(const TileInfo *ti)
 	if (is_redsq) DrawTileSelectionRect(ti, PALETTE_TILE_RED_PULSATING);
 
 	TileHighlightType tht = GetTileHighlightType(ti->tile);
+	if (tht == THT_NONE) {
+		tht = GetTileHighlightTypeFromGlobalOption(ti->tile);
+	}
 	DrawTileHighlightType(ti, tht);
 
 	/* No tile selection active? */
