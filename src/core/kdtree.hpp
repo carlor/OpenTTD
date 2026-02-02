@@ -270,7 +270,7 @@ class Kdtree {
 	}
 
 	template <typename Outputter>
-	void FindContainedRecursive(CoordT p1[2], CoordT p2[2], size_t node_idx, int level, const Outputter &outputter) const
+	bool FindContainedRecursive(CoordT p1[2], CoordT p2[2], size_t node_idx, int level, const Outputter &outputter) const
 	{
 		/* Dimension index of current level */
 		int dim = level % 2;
@@ -286,10 +286,12 @@ class Kdtree {
 		if (ec >= p1[dim] && ec < p2[dim] && oc >= p1[1 - dim] && oc < p2[1 - dim]) outputter(n.element);
 
 		/* Recurse left if part of rectangle is left of split */
-		if (p1[dim] < ec && n.left != INVALID_NODE) this->FindContainedRecursive(p1, p2, n.left, level + 1, outputter);
+		if (p1[dim] < ec && n.left != INVALID_NODE && this->FindContainedRecursive(p1, p2, n.left, level + 1, outputter)) return true;
 
 		/* Recurse right if part of rectangle is right of split */
-		if (p2[dim] > ec && n.right != INVALID_NODE) this->FindContainedRecursive(p1, p2, n.right, level + 1, outputter);
+		if (p2[dim] > ec && n.right != INVALID_NODE && this->FindContainedRecursive(p1, p2, n.right, level + 1, outputter)) return true;
+
+		return false;
 	}
 
 	/** Debugging function, counts number of occurrences of an element regardless of its correct position in the tree */
@@ -451,19 +453,23 @@ public:
 	 * @param y1 Start second coordinate, points found are greater or equals to this.
 	 * @param x2 End first coordinate, points found are less than this.
 	 * @param y2 End second coordinate, points found are less than this.
-	 * @param outputter Callback used to return values from the search.
+	 * @param outputter Callback used to return values from the search. If it returns true, it halts the search early.
 	 */
 	template <typename Outputter>
-	void FindContained(CoordT x1, CoordT y1, CoordT x2, CoordT y2, const Outputter &outputter) const
+	bool FindContained(CoordT x1, CoordT y1, CoordT x2, CoordT y2, const Outputter &outputter) const
 	{
 		assert(x1 < x2);
 		assert(y1 < y2);
 
-		if (this->Count() == 0) return;
+		if (this->Count() == 0) return false;
 
 		CoordT p1[2] = { x1, y1 };
 		CoordT p2[2] = { x2, y2 };
-		this->FindContainedRecursive(p1, p2, this->root, 0, outputter);
+		if constexpr (std::is_same_v<void, std::invoke_result_t<Outputter, T>>) {
+			return this->FindContainedRecursive(p1, p2, this->root, 0, [&](T t) { outputter(t); return false; });
+		} else {
+			return this->FindContainedRecursive(p1, p2, this->root, 0, outputter);
+		}
 	}
 
 	/**
